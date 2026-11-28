@@ -89,7 +89,6 @@ def create_app(jobs: Jobs, service_key: str, platform_config: PlatformConfigFile
                 "ready": jobs.config is not None,
                 "version": "0.1.0",
                 "directDelivery": jobs.sender is not None,
-                "leasedResults": True,
                 **(jobs.sender.health() if jobs.sender else {"deliveryReady": False}),
                 "configSource": "platform_config.yaml",
             }
