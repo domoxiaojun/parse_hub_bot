@@ -49,12 +49,10 @@ def install_parsehub_compat() -> None:
     from ext import parsehub_compat
     from services.parser import ParseService
 
-    for name in ("parse", "get_raw_url"):
-        if not callable(getattr(ParseService, name, None)):
-            raise HookTargetMissing(f"services.parser.ParseService.{name}")
+    if not callable(getattr(ParseService, "get_raw_url", None)):
+        raise HookTargetMissing("services.parser.ParseService.get_raw_url")
     if not callable(getattr(ParseResult, "download", None)):
         raise HookTargetMissing("parsehub.types.result.ParseResult.download")
-    ParseService.parse = parsehub_compat.parse  # type: ignore[method-assign]
     ParseService.get_raw_url = parsehub_compat.get_raw_url  # type: ignore[method-assign]
     ParseResult.download = parsehub_compat.bounded_download(ParseResult.download)
     _installed.add("parsehub")
@@ -272,12 +270,23 @@ def install_bot_handlers() -> None:
     """Replace the upstream parse dispatcher with the fork one; the ``parse`` entry handler is kept."""
     if "bot" in _installed:
         return
+    import plugins.parse.guest as guest
     import plugins.parse.handlers
+    from ext.bot.guest import cached_blocks, prepared_blocks
     from ext.bot.handlers import handle_parse
+    from ext.cache import persistent_cache
 
     if not hasattr(plugins.parse.handlers, "handle_parse"):
         raise HookTargetMissing("plugins.parse.handlers.handle_parse")
     plugins.parse.handlers.handle_parse = handle_parse
+    for name, replacement in (
+        ("persistent_cache", persistent_cache),
+        ("cached_rich_media_blocks", cached_blocks),
+        ("build_rich_media_blocks", prepared_blocks),
+    ):
+        if not hasattr(guest, name):
+            raise HookTargetMissing(f"plugins.parse.guest.{name}")
+        setattr(guest, name, replacement)
     _installed.add("bot")
 
 

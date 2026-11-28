@@ -56,6 +56,8 @@ class DeliveryEnvelope:
     platform: str = ""
     rich_preview: bool = False
     footer_links: tuple[tuple[str, str], ...] = ()
+    # Ordinary chat galleries choose the layout in /settings at send time.
+    rich_slideshow: bool | None = None
 
 
 @dataclass
@@ -114,6 +116,17 @@ def plan(envelope: DeliveryEnvelope) -> list[SendBatch]:
                 raise DeliveryError("media_must_be_prepared")
             if isinstance(value, Path) and (not value.is_file() or value.stat().st_size == 0):
                 raise DeliveryError("media_expired")
+    if envelope.rich_slideshow is not None and envelope.dest.surface == "message":
+        gallery_batches: list[SendBatch] = []
+        start = attachments = 0
+        for index, asset in enumerate(assets):
+            cost = 2 if asset.photo else 1
+            if attachments + cost > 50:
+                gallery_batches.append(SendBatch("rich", assets[start:index], "", envelope))
+                start, attachments = index, 0
+            attachments += cost
+        gallery_batches.append(SendBatch("rich", assets[start:], caption(envelope, 30000), envelope))
+        return gallery_batches
     if envelope.dest.surface != "message" or envelope.rich_preview:
         # Covers are attachments too; account conservatively for their separate photo references.
         if sum(2 if a.type == "live_photo" or a.photo else 1 for a in assets) > 50:

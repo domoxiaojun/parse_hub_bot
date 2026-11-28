@@ -35,6 +35,7 @@ from i18n import t_
 from log import logger
 from plugins.filters import platform_filter
 from plugins.helpers import build_start_text
+from plugins.parse.rich import is_rich_media_result
 from repo.settings import SettingsConfig
 from services import ParseService, SettingsService, UserService
 from services.pipeline import ParsePipeline
@@ -269,6 +270,7 @@ async def inline_result_download(cli: Client, chosen: ChosenInlineResult) -> Non
                     CacheEntry(
                         parse_result=CacheParseResult(title=parsed.title, content=parsed.content),
                         media=cache_assets(assets, sent.assets_cached),
+                        rich_media=is_rich_media_result(parsed),
                     ),
                 )
     except Exception as error:

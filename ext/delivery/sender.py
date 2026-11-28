@@ -6,7 +6,7 @@ import secrets
 from collections.abc import Callable
 from typing import Any, cast
 
-from pyrogram.errors import FloodWait, RPCError, SlowmodeWait
+from pyrogram.errors import BadRequest, FloodWait, RPCError, SlowmodeWait
 
 from ext.delivery.models import DeliveryEnvelope, DeliveryError, SendKind, SendResult, plan
 from ext.delivery.transport import TelegramTransport, UploadFailure
@@ -144,7 +144,7 @@ async def send_envelope(
                             raise OSError("missing_delivery_ack")
                     break
                 except (FloodWait, SlowmodeWait) as error:
-                    delay = error.value
+                    delay = error.seconds
                     if attempt == 2 or not isinstance(delay, int | float) or not 0 <= delay <= 60:
                         raise
                     state["inFlight"] = False
@@ -220,6 +220,8 @@ async def send_envelope(
                     "message": "交付未完成，请检查已有消息后重试",
                 },
             )
+            if envelope.rich_slideshow is not None and isinstance(error, BadRequest):
+                state["galleryRejected"] = True
             checkpoint()
             result.status = status
             phase, error_type, rpc, code = _error_fields(error)

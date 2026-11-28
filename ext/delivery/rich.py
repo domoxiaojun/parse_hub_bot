@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from pyrogram import types
 
-from ext.delivery.models import DeliveryEnvelope, DeliveryError
+from ext.delivery.models import DeliveryEnvelope, DeliveryError, MediaAsset
 
 MAX_RICH_TEXT_BYTES = 32_768
 DETAILS_THRESHOLD_BYTES = 2_000
@@ -85,10 +85,7 @@ def _integer(value: float | int, *, duration: bool = False) -> int:
     return min(2_147_483_647, math.ceil(value) if duration else round(value))
 
 
-def _media_block(uploaded: Any) -> Any:
-    asset = uploaded.asset
-    media = uploaded.refs["media"]
-    cover = uploaded.refs.get("photo")
+def media_block(asset: MediaAsset, media: str, cover: str | None) -> types.InputRichBlock:
     width = _integer(asset.width)
     height = _integer(asset.height)
     duration = _integer(asset.duration, duration=True)
@@ -174,7 +171,9 @@ def _footer(envelope: DeliveryEnvelope) -> types.InputRichBlockFooter:
     return types.InputRichBlockFooter(literal(content))
 
 
-def build_rich_message(envelope: DeliveryEnvelope, uploaded: list[Any]) -> types.InputRichMessage:
+def build_rich_message(
+    envelope: DeliveryEnvelope, uploaded: list[Any], *, include_caption: bool = True,
+) -> types.InputRichMessage:
     """Build one Rich card without interpreting source text as HTML or Markdown."""
     footer = _footer(envelope)
     footer_budget = (
@@ -204,7 +203,15 @@ def build_rich_message(envelope: DeliveryEnvelope, uploaded: list[Any]) -> types
             blocks.append(types.InputRichBlockDetails(literal(summary), [paragraph], is_open=False))
         else:
             blocks.append(paragraph)
-    blocks.extend(_collate_photos([_media_block(value) for value in uploaded]))
+    media = [media_block(value.asset, value.refs["media"], value.refs.get("photo")) for value in uploaded]
+    if envelope.rich_slideshow is not None:
+        from plugins.parse.rich import RICH_MEDIA_LIMIT, rich_media_messages
+
+        if envelope.source_url or envelope.reading_url:
+            blocks.append(footer)
+        return rich_media_messages(media, blocks if include_caption else [], slideshow=envelope.rich_slideshow,
+                                   limit=RICH_MEDIA_LIMIT)[0]
+    blocks.extend(_collate_photos(media))
     blocks.append(footer)
     if len(blocks) > 500:
         raise DeliveryError("rich_block_limit")

@@ -29,7 +29,7 @@ Instagram 保留图片/视频候选、媒体 ID 和内联 DASH：图片按分辨
 
 Instagram 下载后用 Pillow/ffprobe 读取实际参数；已知分辨率或帧率不匹配时尝试下一个候选。`event=instagram.quality` 记录实际尺寸、回退和降级；`highest_confirmed` 保持 false，因为未实测平台全部候选。`zip` 中的 `metadata.json` 会同步实际文件信息和 `download_quality`，不会修改其他请求共享的解析对象。`raw` / `zip` 仍保留下载字节；媒体缓存命中不代表重新验证，复查源站使用 `refresh=true`。
 
-当前依赖范围为 ParseHub `>=2.4.0,<2.5`，锁定 2.4.0。新增 Bangumi、Medium、今日头条、微信视频号及最右新短链识别；B站音乐以音频投递，`raw` 模式仍返回原文件。微信视频号需在平台配置 `weixin_channels` 中填写腾讯元宝登录 Cookie。Twitter 配置 Cookie 后按上游行为直接使用 Cookie，不再回退匿名。
+当前依赖范围为 ParseHub `>=2.4.4,<2.5`，锁定 2.4.4。支持煎蛋（`jandan.net`）、B 站国际版（`bilibili.tv`）、Bangumi、Medium、今日头条、微信视频号及最右新短链识别；B站音乐以音频投递，`raw` 模式仍返回原文件。微信视频号需在平台配置 `weixin_channels` 中填写腾讯元宝登录 Cookie。Twitter 配置 Cookie 后按上游行为直接使用 Cookie，不再回退匿名。
 
 Worker是原版ParseHub与gptbot之间的薄适配器，不监听用户消息。URL归一化、原持久缓存、解析缓存、
 `ParseService`、`ParsePipeline`、下载重试和媒体处理全部复用原版组件；抖音视频结果额外经过本地显式质量兜底。Worker只负责HTTP/幂等/租约、
@@ -78,7 +78,7 @@ event=quality.final platform=douyin trace=... video_id=... width=1920 height=108
 
 ParseHub 2.4 的每项多文件下载并发通过 `WORKER_DOWNLOAD_CONCURRENCY` 配置，默认 2，允许 1–8；单文件连接数仍由 ParseHub 决定。该上限作用于当前 Worker 流水线，不影响交互 Bot；默认最多 2 项同时准备，每项最多 2 个文件下载。任务取消会等待子下载退出并清理本次未完成目录。
 
-已接入上游“作品不可用”异常：立即停止解析重试并返回 `content_unavailable`；其他解析错误仍最多尝试 3 次。抖音切换画质时只保留选中流对应的 CDN 备用地址。媒体缓存版本 7 避免复用旧平台选流结果，抖音选流策略仍为 v2。
+ParseHub 遇到作品不可用、链接无效、类型不支持或需要登录时立即停止解析重试。Worker 对作品不可用返回 `content_unavailable`，对链接或类型不支持返回 `unsupported_url`。需要登录时根据当前平台是否配置 Cookie 返回 `credentials_required` 或 `credentials_invalid`。瞬时解析错误最多尝试 3 次。抖音切换画质时只保留选中流对应的 CDN 备用地址。媒体缓存版本 7 避免复用旧平台选流结果，抖音选流策略仍为 v2。
 
 ## 原配置与路径
 

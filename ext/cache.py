@@ -57,6 +57,7 @@ class CacheEntry(BaseModel):
     media: list[CacheMedia] | None = None
     telegraph_url: str | None = None
     rich: bool = False
+    rich_media: bool | None = None  # Older entries only have their media types to identify galleries.
     media_version: int = MEDIA_CACHE_VERSION
 
 

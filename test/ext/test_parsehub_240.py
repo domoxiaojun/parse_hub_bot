@@ -44,8 +44,9 @@ def test_unavailable_stops_retry_but_transient_errors_still_retry(method: str, m
     assert target.await_count == 1
 
     target.reset_mock()
-    target.side_effect = [TimeoutError(), ParseError("temporary"), "ok"]
-    assert asyncio.run(getattr(service, method)(url)) == "ok"
+    success = ImageParseResult(photo=[ImageRef(url=url)]) if method == "parse" else url
+    target.side_effect = [TimeoutError(), ParseError("temporary"), success]
+    assert asyncio.run(getattr(service, method)(url)) == success
     assert target.await_count == 3
 
 

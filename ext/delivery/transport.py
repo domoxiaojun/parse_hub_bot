@@ -93,7 +93,10 @@ class TelegramTransport:
             media = raw.types.InputMediaUploadedPhoto(file=uploaded, live_photo=bool(video) or None, video=video)
         try:
             response = await self.client.invoke(raw.functions.messages.UploadMedia(peer=peer, media=media))
-            return str(types.Photo._parse(self.client, response.photo).file_id)
+            photo = types.Photo._parse(self.client, response.photo)
+            if photo is None:
+                raise ValueError("empty_photo_response")
+            return str(photo.file_id)
         except Exception as error:
             raise UploadFailure("upload_photo", error) from error
 
@@ -243,7 +246,7 @@ class TelegramTransport:
         if len(batches) != 1:
             raise DeliveryError("rich_batch_contract")
         batch, uploaded = batches[0]
-        rich_message = build_rich_message(batch.envelope, uploaded)
+        rich_message = build_rich_message(batch.envelope, uploaded, include_caption=bool(batch.text))
         if dest.surface == "message":
             reply = types.ReplyParameters(message_id=dest.reply_to) if dest.reply_to else None
             return await self.client.send_rich_message(

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from parsehub import ParseHub
-from parsehub.errors import ParseError
+from parsehub.errors import ParseError, UnsupportedError
 from parsehub.parsers.parser.twitter import TwitterParser
 from parsehub.parsers.parser.weixin import WXParser
 from parsehub.parsers.parser.youtube import YtbParse
@@ -37,6 +37,8 @@ from ext.platform_links import DOMAINS, advertised_patterns
     ("https://channels.weixin.qq.com/finder-preview/pages/sph?id=Abcd1234", "weixin_channels"),
     ("https://s.izuiyou.com/s/Abcd1234", "zuiyou"),
     ("https://www.bilibili.com/audio/au12345", "bilibili"),
+    ("https://www.bilibili.tv/en/video/12345", "bilibili"),
+    ("https://jandan.net/t/123", "jandan"),
     ("https://weixin.qq.com.evil.example/sph/Abcd1234", None),
 ])
 def test_provider_matching(url: str, expected: str | None) -> None:
@@ -88,7 +90,7 @@ def test_recordings_are_finite_and_live_streams_still_rejected(monkeypatch: Any,
             result = await YtbParse()._parse("https://www.youtube.com/live/fixture")
             assert result.title == "Recording" and result.description == "Description"
         else:
-            with pytest.raises(ParseError, match="不支持直播"):
+            with pytest.raises(UnsupportedError):
                 await YtbParse()._parse("https://www.youtube.com/live/fixture")
     asyncio.run(run())
     assert info["live_status"] == status

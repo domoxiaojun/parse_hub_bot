@@ -111,7 +111,7 @@ def test_douyin_hook_only_touches_douyin_results() -> None:
 
     hooks.install()
     service = ParseService()
-    parsed = SimpleNamespace(raw_url="https://example.com/p")
+    parsed = SimpleNamespace(raw_url="https://example.com/p", fallback_errors=[])
     with (
         patch.object(service.parser, "parse", AsyncMock(return_value=parsed)),
         patch.object(service.parser, "get_platform", return_value=SimpleNamespace(id="xhs")),

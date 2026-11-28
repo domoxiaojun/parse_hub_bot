@@ -87,7 +87,7 @@ class SenderRuntime:
                     logger.info("event=sender.ready")
                     return
                 except FloodWait as error:
-                    seconds = error.value
+                    seconds = error.seconds
                     if not isinstance(seconds, int | float) or not math.isfinite(seconds) or seconds < 0:
                         raise ValueError("invalid Telegram wait") from None
                     self.retry_at = time.time() + math.ceil(seconds) + 1

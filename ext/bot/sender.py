@@ -7,6 +7,7 @@ functions so that the interactive Bot and the Worker share one send path.
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +25,7 @@ from ext.delivery.models import DeliveryEnvelope, DeliveryError, Destination, Me
 from ext.delivery.sender import send_envelope
 from ext.delivery.transport import MemoryReferences, TelegramTransport
 from log import logger
+from plugins.parse.rich import is_rich_media_result
 from plugins.parse.sender import MAX_RETRIES, MessageSender
 from services import PipelineResult, StatusReporter
 from services.media import ProcessedMedia
@@ -77,7 +79,7 @@ class ForkMessageSender(MessageSender):
                 return await send_coro_fn()
             except (FloodWait, SlowmodeWait) as e:
                 if attempt < MAX_RETRIES - 1:
-                    wait_seconds = e.value if isinstance(e.value, int | float) else 0.5
+                    wait_seconds = e.seconds if e.seconds is not None else 0.5
                     logger.warning(f"{e.ID} 重试 ({attempt + 1}/{MAX_RETRIES})，等待 {wait_seconds}s")
                     await asyncio.sleep(float(wait_seconds))
                 else:
@@ -98,6 +100,8 @@ async def deliver(cli: Any, envelope: DeliveryEnvelope, request_id: str) -> Send
     state: dict[str, Any] = {}
     transport = TelegramTransport(cli, bs.bot_token.split(":")[0], MemoryReferences())
     result = await send_envelope(envelope, transport, state, lambda: None)
+    if result.status == "failed" and state.get("galleryRejected") and not result.message_ids:
+        result = await send_envelope(replace(envelope, rich_slideshow=None), transport, {}, lambda: None)
     if result.status != "sent":
         raise DeliveryError("delivery_unknown" if result.status == "unknown" else "delivery_incomplete")
     return result
@@ -109,6 +113,8 @@ def envelope_for(
     assets: tuple[MediaAsset, ...],
     custom_content: str = "",
     reading_url: str = "",
+    *,
+    rich_media: bool = False,
 ) -> DeliveryEnvelope:
     if sender.msg.chat is None:
         raise ValueError("missing_destination")
@@ -129,6 +135,7 @@ def envelope_for(
         "" if sender.config.hide_source else source,
         reading_url,
         assets,
+        rich_slideshow=sender.config.rich_slideshow if rich_media and sender.config.rich_media_mode else None,
     )
 
 
@@ -201,13 +208,15 @@ async def send_media(
     custom_content: str = "",
 ) -> CacheEntry | None:
     assets = await pipeline_assets_async(processed_list, str(parse_result.raw_url))
-    envelope = envelope_for(sender, parse_result, assets, custom_content)
+    rich_media = is_rich_media_result(parse_result)
+    envelope = envelope_for(sender, parse_result, assets, custom_content, rich_media=rich_media)
     sent = await send_content(sender, envelope)
     if assets and not sent.assets_cached:
         return None  # An already-confirmed replay must not overwrite its asset cache.
     return CacheEntry(
         parse_result=CacheParseResult(title=parse_result.title, content=parse_result.content),
         media=cache_assets(assets, sent.assets_cached),
+        rich_media=rich_media,
     )
 
 
@@ -226,5 +235,9 @@ async def send_cached(sender: MessageSender, entry: CacheEntry, url: str, *, cus
         await sender.rich_message(InputRichMessage(markdown=caption))
         return
     parsed = SimpleNamespace(raw_url=url, title=entry.parse_result.title, content=entry.parse_result.content)
-    envelope = envelope_for(sender, parsed, cached_assets(entry.media or []), custom_content, entry.telegraph_url or "")
+    assets = cached_assets(entry.media or [])
+    rich_media = entry.rich_media
+    if rich_media is None:
+        rich_media = any(asset.type in {"photo", "live_photo", "animation"} for asset in assets)
+    envelope = envelope_for(sender, parsed, assets, custom_content, entry.telegraph_url or "", rich_media=rich_media)
     await send_content(sender, envelope)

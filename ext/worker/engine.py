@@ -17,8 +17,11 @@ from parsehub.errors import (
     DownloadError,
     DownloadFallbackError,
     FallbackError,
+    InvalidUrlError,
+    LoginRequiredError,
     ParseError,
     UnknownPlatform,
+    UnsupportedError,
 )
 from parsehub.parsers.base.base import BaseParser
 from parsehub.types import AniFile, ImageFile, LivePhotoFile, MusicFile, VideoFile
@@ -484,6 +487,11 @@ class ParseHubEngine:
 
     @staticmethod
     def _failure_reason(chain: list[BaseException], status: int | None) -> str:
+        for error in chain:
+            if isinstance(error, LoginRequiredError):
+                return "login_required"
+            if isinstance(error, (InvalidUrlError, UnsupportedError)):
+                return "unsupported_url"
         if any(isinstance(item, ContentUnavailableError) for item in chain):
             return "content_unavailable"
         if any(isinstance(item, UnknownPlatform) for item in chain):

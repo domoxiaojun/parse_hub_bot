@@ -4,7 +4,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 DOMAINS = {
     "weixin": ("mp.weixin.qq.com",), "twitter": ("x.com", "twitter.com", "fixupx.com", "t.co"),
-    "youtube": ("youtube.com", "youtu.be"), "bilibili": ("bilibili.com", "b23.tv", "bili2233.cn"),
+    "youtube": ("youtube.com", "youtu.be"), "bilibili": ("bilibili.com", "bilibili.tv", "b23.tv", "bili2233.cn"),
     "douyin": ("douyin.com",), "tiktok": ("tiktok.com",), "instagram": ("instagram.com",),
     "threads": ("threads.com", "threads.net"), "weibo": ("weibo.com", "weibo.cn"),
     "zhihu": ("zhihu.com",), "xhs": ("xiaohongshu.com", "xhslink.com", "xhslink.cn"),
@@ -13,7 +13,7 @@ DOMAINS = {
     "douban": ("douban.com", "douc.cc"), "xiaoheihe": ("xiaoheihe.cn",),
     "pipix": ("pipix.com",), "zuiyou": ("xiaochuankeji.cn", "izuiyou.com"),
     "bangumi": ("bgm.tv", "bangumi.tv", "chii.in"), "medium": ("medium.com",),
-    "toutiao": ("toutiao.com",), "weixin_channels": ("weixin.qq.com",),
+    "toutiao": ("toutiao.com",), "weixin_channels": ("weixin.qq.com",), "jandan": ("jandan.net",),
 }
 
 
