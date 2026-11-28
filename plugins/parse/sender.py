@@ -4,10 +4,20 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import batched
+from pathlib import Path
 from typing import Any, BinaryIO, cast
 
 from easy_ai18n import PreLocaleSelector
-from parsehub.types import AniFile, AniRef, AnyMediaRef, AnyParseResult, ImageFile, LivePhotoFile, VideoFile
+from parsehub.types import (
+    AniFile,
+    AniRef,
+    AnyMediaRef,
+    AnyParseResult,
+    ImageFile,
+    LivePhotoFile,
+    MusicFile,
+    VideoFile,
+)
 from pyrogram import Client, enums
 from pyrogram.errors import FloodWait, Forbidden, SlowmodeWait, WebpageCurlFailed, WebpageMediaEmpty
 from pyrogram.types import (
@@ -21,6 +31,11 @@ from pyrogram.types import (
     InputMediaDocument,
     InputMediaPhoto,
     InputMediaVideo,
+    InputRichBlock,
+    InputRichBlockAnimation,
+    InputRichBlockDocument,
+    InputRichBlockPhoto,
+    InputRichBlockVideo,
     InputRichMessage,
     LinkPreviewOptions,
     Message,
@@ -29,10 +44,21 @@ from pyrogram.types import (
 from core import bs
 from log import logger
 from plugins.helpers import build_caption, build_caption_by_str, format_label
-from plugins.parse.cache import build_cached_media_group, cache_media_from_message
+from plugins.parse.cache import (
+    build_cached_media_group,
+    cache_media_from_message,
+    cache_media_from_rich_message,
+)
+from plugins.parse.rich import (
+    RICH_MEDIA_LIMIT,
+    cached_rich_media_blocks,
+    is_rich_media_result,
+    rich_caption_blocks,
+    rich_media_messages,
+)
 from repo.settings import SettingsConfig
 from services import CacheEntry, CacheMedia, CacheMediaType, CacheParseResult, PipelineResult, StatusReporter
-from services.media import ProcessedMedia, resolve_media_info
+from services.media import ProcessedMedia, fetch_thumb, resolve_media_info
 from utils.helpers import pack_dir_to_tar_gz, to_list
 
 logger = logger.bind(name="ParseSender")
@@ -87,17 +113,17 @@ class MessageSender:
                 return await send_coro_fn()
             except (FloodWait, SlowmodeWait) as e:
                 if attempt < MAX_RETRIES - 1:
-                    wait_seconds = e.value if isinstance(e.value, int | float) else 0.5
+                    wait_seconds = e.seconds or 0.5
                     logger.warning(f"{e.ID} 重试 ({attempt + 1}/{MAX_RETRIES})，等待 {wait_seconds}s")
                     await asyncio.sleep(float(wait_seconds))
                 else:
                     raise
             except Forbidden as e:
                 logger.warning(f"消息发送失败, Bot 无权限: {e}")
-                break
+                raise
             except Exception as e:
                 logger.warning(f"消息发送失败: {e}")
-                break
+                raise
             await asyncio.sleep(0.5)
         raise RuntimeError("消息发送失败")
 
@@ -115,6 +141,9 @@ class MessageSender:
 
     async def upload_video(self) -> None:
         await self.chat_action(enums.ChatAction.UPLOAD_VIDEO)
+
+    async def upload_audio(self) -> None:
+        await self.chat_action(enums.ChatAction.UPLOAD_AUDIO)
 
     async def text(
         self,
@@ -288,6 +317,29 @@ class MessageSender:
             ),
         )
 
+    async def audio(
+        self,
+        audio: PathType | BinaryIO,
+        *,
+        caption: str | None = None,
+        duration: int | None = None,
+        title: str | None = None,
+        thumb: PathType | BinaryIO | None = None,
+    ) -> Message:
+        return cast(
+            Message,
+            await self._send_and_schedule_delete(
+                partial(
+                    self.msg.reply_audio if self.config.reply_msg else self.msg.answer_audio,
+                    audio,
+                    caption=caption or "",
+                    duration=duration or 0,
+                    title=title,
+                    thumb=thumb,
+                )
+            ),
+        )
+
     async def media_group(self, media: list[ReplyMediaGroupItem]) -> list[Message]:
         return await self._send_and_schedule_delete(
             partial(
@@ -433,22 +485,27 @@ async def send_media(
 ) -> CacheEntry | None:
     """构建、发送媒体，并返回缓存条目。"""
     media_refs = to_list(parse_result.media)
-    photos_videos, animations = build_input_media(media_refs, processed_list, video_cover=sender.config.video_cover)
-    all_count = len(photos_videos) + len(animations)
-    logger.debug(f"媒体分类完成: animations={len(animations)}, photos_videos={len(photos_videos)}")
 
-    if all_count == 1:
-        logger.debug("单媒体模式发送")
-        media_list = await send_single(sender, photos_videos, animations, caption)
+    if len(processed_list) == 1 and isinstance(processed_list[0].source, MusicFile):
+        media_list = await send_music(sender, media_refs[0], processed_list[0], caption, title=parse_result.title)
     else:
-        logger.debug(f"多媒体模式发送: total={all_count}")
-        media_list = await send_multi(sender, photos_videos, animations, caption, media_refs, _t=_t)
+        photos_videos, animations = build_input_media(media_refs, processed_list, video_cover=sender.config.video_cover)
+        all_count = len(photos_videos) + len(animations)
+        logger.debug(f"媒体分类完成: animations={len(animations)}, photos_videos={len(photos_videos)}")
+
+        if all_count == 1:
+            logger.debug("单媒体模式发送")
+            media_list = await send_single(sender, photos_videos, animations, caption)
+        else:
+            logger.debug(f"多媒体模式发送: total={all_count}")
+            media_list = await send_multi(sender, photos_videos, animations, caption, media_refs, _t=_t)
 
     if media_list is None:
         return None
     return CacheEntry(
         parse_result=CacheParseResult(title=parse_result.title, content=parse_result.content),
         media=media_list,
+        rich_media=is_rich_media_result(parse_result),
     )
 
 
@@ -479,10 +536,67 @@ async def send_cached(sender: MessageSender, entry: CacheEntry, url: str, *, cus
         await sender.text_no_preview(caption)
         return
 
+    if sender.config.rich_media_mode and entry.rich_media:
+        try:
+            caption_blocks = rich_caption_blocks(
+                entry.parse_result.title,
+                entry.parse_result.content,
+                url,
+                sender.config,
+                custom_content=custom_content,
+            )
+            await send_rich_media(
+                sender, cached_rich_media_blocks(entry.media), caption_blocks, slideshow=sender.config.rich_slideshow
+            )
+            return
+        except Exception as e:
+            logger.warning(f"富文本缓存发送失败, 退回常规发送: {e}")
+
     if len(entry.media) == 1:
         await send_cached_single(sender, entry.media[0], caption, video_cover=sender.config.video_cover)
     else:
         await send_cached_multi(sender, entry.media, caption, video_cover=sender.config.video_cover)
+
+
+async def send_rich_media(
+    sender: MessageSender,
+    blocks: list[InputRichBlock],
+    caption_blocks: list[InputRichBlock],
+    *,
+    slideshow: bool,
+) -> list[CacheMedia] | None:
+    """图文/多媒体以富文本消息发送: 所有媒体进幻灯片/拼图(超出上限自动分条, 文档块除外),
+    文档独立块和 caption 块附在最后一条。返回缓存媒体, 与返回块数不符时返回 None。"""
+    # 文档块无法进幻灯片/拼图, 拆为独立块
+    standalone = [b for b in blocks if isinstance(b, InputRichBlockDocument)]
+    slideshow_blocks = [b for b in blocks if not isinstance(b, InputRichBlockDocument)]
+
+    media_list: list[CacheMedia] = []
+    for message in rich_media_messages(blocks, caption_blocks, slideshow=slideshow, limit=RICH_MEDIA_LIMIT):
+        await sender.upload_photo()
+        sent = await sender.rich_message(message)
+        if sent:
+            media_list.extend(cache_media_from_rich_message(sent))
+
+    # 幻灯片/拼图里的视频会被 Tg 以 animation 块返回, 块类型不可信, 按顺序与输入块配对取输入类型
+    media_inputs = slideshow_blocks + standalone
+    if len(media_list) != len(media_inputs):
+        logger.warning(f"富文本媒体数量不符: sent={len(media_inputs)}, got={len(media_list)}, 不写缓存")
+        return None
+    type_map: dict[type, CacheMediaType] = {
+        InputRichBlockPhoto: CacheMediaType.PHOTO,
+        InputRichBlockVideo: CacheMediaType.VIDEO,
+        InputRichBlockAnimation: CacheMediaType.ANIMATION,
+        InputRichBlockDocument: CacheMediaType.DOCUMENT,
+    }
+    return [
+        CacheMedia(
+            type=type_map.get(type(block), cm.type),
+            file_id=cm.file_id,
+            cover_file_id=cm.cover_file_id,
+        )
+        for block, cm in zip(media_inputs, media_list, strict=True)
+    ]
 
 
 def media_input(media: PathType | BinaryIO | None) -> PathType | BinaryIO:
@@ -576,6 +690,42 @@ async def send_single(
     return media_list
 
 
+async def send_music(
+    sender: MessageSender,
+    media_ref: AnyMediaRef,
+    processed: ProcessedMedia,
+    caption: str,
+    *,
+    title: str,
+) -> list[CacheMedia] | None:
+    """发送音乐文件, 返回 CacheMedia 列表。上传失败时降级为 document。"""
+    file_path = (processed.output_paths or [processed.source.path])[0]
+    thumb = (
+        await fetch_thumb(media_ref.thumb_url, Path(file_path).with_name("_thumb_audio.jpg"))
+        if media_ref.thumb_url
+        else None
+    )
+
+    try:
+        await sender.upload_audio()
+        sent = await sender.audio(
+            file_path,
+            caption=caption,
+            duration=getattr(processed.source, "duration", 0),
+            title=title or None,
+            thumb=thumb,
+        )
+    except Exception as e:
+        logger.warning(f"上传失败 {e}, 使用兼容模式上传")
+        await sender.upload_document()
+        await sender.force_document(file_path, caption=caption)
+        return None
+
+    if sent and (cm := cache_media_from_message(sent)):
+        return [cm]
+    return []
+
+
 def build_gif_button(media_refs: Sequence[AnyMediaRef]) -> Ikm:
     buttons = []
     n = 5
@@ -663,6 +813,9 @@ async def send_cached_single(sender: MessageSender, m: CacheMedia, caption: str,
         case CacheMediaType.ANIMATION:
             await sender.upload_photo()
             await sender.animation(m.file_id, caption=caption)
+        case CacheMediaType.AUDIO:
+            await sender.upload_audio()
+            await sender.audio(m.file_id, caption=caption)
         case CacheMediaType.DOCUMENT:
             await sender.upload_document()
             await sender.force_document(m.file_id, caption=caption)

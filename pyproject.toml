@@ -11,11 +11,11 @@ dependencies = [
     "easy-ai18n>=1.2.1",
     "haishoku>=1.1.8",
     "httpx[socks]>=0.28.1",
-    "kurigram>=2.2.26",
+    "kurigram[fast]>=2.2.28",
     "loguru>=0.6.0",
     "lxml-html-clean>=0.4.1",
     "markdown>=3.7",
-    "parsehub>=2.4.0,<2.5",
+    "parsehub>=2.4.4,<2.5",
     "pillow>=12.1.1",
     "pillow-heif>=1.1.1",
     "pydantic>=2.12.5",
@@ -24,11 +24,6 @@ dependencies = [
     "pyyaml>=6.0.3",
     "sqlalchemy[asyncio]>=2.0.51,<2.1",
     "telegraph>=2.2.0",
-    "tgcrypto>=1.2.5",
-    "uvloop>=0.22.1 ; sys_platform != 'win32'",
-    "winloop>=0.3.1 ; sys_platform == 'win32'",
-    # Declare ParseHub's required nightly explicitly so uv permits this prerelease dependency.
-    "yt-dlp[default]>=2026.10.26.220202.dev0",
 ]
 
 [tool.ruff]
