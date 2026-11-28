@@ -91,7 +91,9 @@ def test_http_identity_config_and_private_results(tmp_path: Path) -> None:
             assert (await client.get("/api/v1/health")).status == 401
             headers = {"Authorization": "Bearer secret"}
             response = await client.get("/api/v1/health", headers=headers)
-            assert (await response.json())["ready"] is True
+            health = await response.json()
+            assert health["ready"] is True
+            assert health["leasedResults"] is True
             bad = request("bad").model_dump()
             bad["accountId"] = "456"
             response = await client.post("/api/v1/jobs", json=bad, headers=headers)
