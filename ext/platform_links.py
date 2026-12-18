@@ -7,7 +7,7 @@ DOMAINS = {
     "youtube": ("youtube.com", "youtu.be"), "bilibili": ("bilibili.com", "bilibili.tv", "b23.tv", "bili2233.cn"),
     "douyin": ("douyin.com",), "tiktok": ("tiktok.com",), "instagram": ("instagram.com",),
     "threads": ("threads.com", "threads.net"), "weibo": ("weibo.com", "weibo.cn"),
-    "zhihu": ("zhihu.com",), "xhs": ("xiaohongshu.com", "xhslink.com", "xhslink.cn"),
+    "zhihu": ("zhihu.com",), "xhs": ("xiaohongshu.com", "xhslink.com", "xhslink.cn", "rednote.com", "rednote.cn"),
     "kuaishou": ("kuaishou.com", "chenzhongtech.com"), "facebook": ("facebook.com",),
     "snapchat": ("snapchat.com",), "coolapk": ("coolapk.com",), "tieba": ("tieba.baidu.com",),
     "douban": ("douban.com", "douc.cc"), "xiaoheihe": ("xiaoheihe.cn",),

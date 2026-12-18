@@ -232,8 +232,9 @@ def install_content_compat() -> None:
                     break
                 else:
                     raise ParseError("短链接重定向过多")
-            if not valid_host(url, "twitter") or "/status/" not in url:
-                raise ParseError("请提供原始推文链接")
+            path = urlsplit(url).path
+            if not valid_host(url, "twitter") or not re.search(r"(?:/status/|^/i/article/)\d+(?:/|$)", path):
+                raise ParseError("请提供原始推文或文章链接")
         return str(await original_twitter(self, url, **kwargs))
 
     TwitterParser.get_raw_url = twitter_url
