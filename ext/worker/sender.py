@@ -35,6 +35,40 @@ def create_sender_client(settings: WorkerSettings) -> Client:
     )
 
 
+def result_failure_summary(results: list[dict[str, Any]]) -> tuple[int, int, str | None]:
+    """Count failed results/media without exposing prepared source content."""
+    failed_results = 0
+    media_failure_count = 0
+    first_code: str | None = None
+    for item in results:
+        error = item.get("error")
+        if isinstance(error, dict):
+            failed_results += 1
+            code = error.get("code")
+            if first_code is None and isinstance(code, str) and code:
+                first_code = code
+            continue
+        count = item.get("mediaFailureCount", 0)
+        if isinstance(count, int) and count > 0:
+            media_failure_count += count
+            if first_code is None:
+                for failure in item.get("mediaFailures") or []:
+                    code = failure.get("code") if isinstance(failure, dict) else None
+                    if isinstance(code, str) and code:
+                        first_code = code
+                        break
+                if first_code is None:
+                    first_code = "media_failed"
+    return failed_results, media_failure_count, first_code
+
+
+def result_failure_error(results: list[dict[str, Any]]) -> dict[str, str] | None:
+    failed_results, media_failure_count, code = result_failure_summary(results)
+    if not failed_results and not media_failure_count:
+        return None
+    return {"code": code or "media_failed", "message": "部分解析结果或媒体未完成交付"}
+
+
 class TelegramSender:
     def __init__(
         self, client: Any, runtime: SenderRuntime | None = None, *, transport: TelegramTransport | None = None
@@ -80,6 +114,7 @@ class TelegramSender:
                 raise DeliveryError("media_expired")
             return value[0]
 
+        failed_results, media_failure_count, _ = result_failure_summary(job["results"])
         try:
             envelopes = [from_worker(item, dest, resolve) for item in job["results"]]
             if dest.surface != "message":
@@ -111,6 +146,8 @@ class TelegramSender:
             receipt.update(
                 status="failed",
                 inFlight=False,
+                failedResults=failed_results,
+                mediaFailureCount=media_failure_count,
                 error={"code": code, "message": "当前结果无法按所选方式完整交付，请检查媒体限制。"},
             )
             checkpoint()
@@ -127,6 +164,8 @@ class TelegramSender:
                 totalFrames=sum(s.get("totalFrames", 0) for s in tasks),
                 completedFrames=sum(s.get("completedFrames", 0) for s in tasks),
                 mediaCount=sum(s.get("mediaCount", 0) for s in tasks),
+                failedResults=failed_results,
+                mediaFailureCount=media_failure_count,
                 inFlight=any(s.get("inFlight", False) for s in tasks),
                 text=bounded("\n\n".join(s.get("text", "") for s in tasks), 80000),
             )
@@ -158,8 +197,10 @@ class TelegramSender:
                 return
             delivered.extend(range(len(job["results"])) if dest.surface != "message" else [index])
             settle()
+        failure = result_failure_error(job["results"])
         receipt.update(
-            status="partial" if any("error" in i or i.get("mediaFailureCount", 0) for i in job["results"]) else "sent",
+            status="partial" if failure else "sent",
             inFlight=False,
+            **({"error": failure} if failure else {}),
         )
         settle()

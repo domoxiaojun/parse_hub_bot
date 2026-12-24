@@ -178,7 +178,7 @@ Kurigram 的 `InputMediaVideo.video_cover` 直接绑定每个视频的 Telegram 
 
 标题、摘要和来源进入Rich块；来源使用可点击URL，平台标识位于页脚。超长文字使用摘要及来源/已有阅读链接，不自动发布第三方阅读页。缓存按Bot、资产和native/preview表示保存成对引用，过期时成对刷新；无法恢复完整引用时受控失败，可用refresh重新准备。上传失败日志记录阶段、批次、媒体序号、类型、大小、表示方式、异常类型和RPC标识，不记录URL、路径、文件名、正文、凭据或原始异常文本。
 
-返回delivery状态pending/sending/sent/partial/failed/cancelled/unknown；messageIds仅来自Telegram确认，inline编辑记录confirmed。全部解析失败也可以发出受控错误卡，但job.status为failed、delivery为partial，不伪装解析成功。证据仅包含已确认交付的来源，mediaCount只统计已交付frame。网络异常原文不进入用户结果。
+返回delivery状态pending/sending/sent/partial/failed/cancelled/unknown；messageIds仅来自Telegram确认，inline编辑记录confirmed。直出回执还包含有界的`failedResults`和`mediaFailureCount`，不返回解析正文。全部解析失败也可以发出受控错误卡，但job.status为failed、delivery为partial，不伪装解析成功；非sent时`job.error.code`保留实际交付/结果错误码，无法归因时才回退`delivery_incomplete`。证据仅包含已确认交付的来源，mediaCount只统计已交付frame。网络异常原文不进入用户结果。
 
 局部发送或无法确认发送的job重查只返回已有状态，由用户检查现有消息后明确新建尝试，不承诺自动恰好一次投递。gptbot保存普通/Guest的回执和外部证据，供后续分析；原生inline保持无会话历史。部署先升级Worker，再启用gptbot直出。
 

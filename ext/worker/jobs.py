@@ -162,8 +162,11 @@ class Jobs:
                         "event=quality.cache platform=douyin job=%s source=worker_cache "
                         "reprobed=false width=%s height=%s codec=%s highest_confirmed=%s "
                         "scope=previous_discovered_candidates",
-                        job_id, summary.get("width", 0), summary.get("height", 0),
-                        summary.get("codec", "unknown"), summary.get("highest_confirmed", False),
+                        job_id,
+                        summary.get("width", 0),
+                        summary.get("height", 0),
+                        summary.get("codec", "unknown"),
+                        summary.get("highest_confirmed", False),
                     )
         else:
             # Share only byte-identical submitted URLs. Resolving or cleaning a short URL
@@ -255,7 +258,18 @@ class Jobs:
                     )
                 job.update(status="ready" if success else "failed", stage="delivered" if success else "delivery_failed")
                 if not success:
-                    job["error"] = {"code": "delivery_incomplete", "message": "部分或全部解析结果未完成交付"}
+                    delivery_error = job["delivery"].get("error")
+                    if (
+                        isinstance(delivery_error, dict)
+                        and isinstance(delivery_error.get("code"), str)
+                        and delivery_error["code"]
+                    ):
+                        job["error"] = {
+                            "code": delivery_error["code"],
+                            "message": str(delivery_error.get("message") or "部分或全部解析结果未完成交付"),
+                        }
+                    else:
+                        job["error"] = {"code": "delivery_incomplete", "message": "部分或全部解析结果未完成交付"}
             else:
                 job.update(status="ready", stage="ready")
         except asyncio.CancelledError:

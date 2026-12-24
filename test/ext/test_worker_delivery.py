@@ -554,3 +554,145 @@ def test_cache_cleanup_expires_old_delivery_receipts_but_keeps_recent(tmp_path: 
     assert store.job("old") is None
     assert store.job("recent") is not None
     store.close()
+
+
+def test_worker_partial_delivery_exposes_failure_code_and_counts():
+    async def run():
+        transport = FakeTransport()
+        items = [
+            {
+                "access": "public",
+                "outputMode": "preview",
+                "platform": "xhs",
+                "canonicalUrl": "https://example.com/bad",
+                "title": "bad",
+                "plainContent": "bad",
+                "media": [],
+            },
+            {
+                "access": "public",
+                "outputMode": "preview",
+                "platform": "xhs",
+                "canonicalUrl": "https://example.com/good",
+                "title": "good",
+                "plainContent": "good",
+                "media": [],
+            },
+        ]
+        job = {"id": "job", "results": items, "delivery": {"status": "pending"}}
+        await TelegramSender(SimpleNamespace(), transport=transport).deliver(
+            job, MessageDelivery(surface="message", chatId="123"), None, lambda: None
+        )
+        assert job["delivery"]["status"] == "sent"
+        assert job["delivery"]["failedResults"] == 0
+        assert job["delivery"]["mediaFailureCount"] == 0
+
+        failed = {
+            "sourceUrl": "https://example.com/error",
+            "error": {"code": "content_unavailable", "message": "解析准备失败"},
+        }
+        job = {"id": "job2", "results": [failed, items[1]], "delivery": {"status": "pending"}}
+        await TelegramSender(SimpleNamespace(), transport=transport).deliver(
+            job, MessageDelivery(surface="message", chatId="123"), None, lambda: None
+        )
+        assert job["delivery"]["status"] == "partial"
+        assert job["delivery"]["error"]["code"] == "content_unavailable"
+        assert job["delivery"]["failedResults"] == 1
+        assert job["delivery"]["mediaFailureCount"] == 0
+
+        media_failed = {
+            **items[1],
+            "canonicalUrl": "https://example.com/media",
+            "mediaFailureCount": 2,
+            "mediaFailures": [{"stage": "download", "code": "download_failed", "count": 2}],
+        }
+        job = {"id": "job3", "results": [media_failed], "delivery": {"status": "pending"}}
+        await TelegramSender(SimpleNamespace(), transport=transport).deliver(
+            job, MessageDelivery(surface="message", chatId="123"), None, lambda: None
+        )
+        assert job["delivery"]["status"] == "partial"
+        assert job["delivery"]["error"]["code"] == "download_failed"
+        assert job["delivery"]["failedResults"] == 0
+        assert job["delivery"]["mediaFailureCount"] == 2
+
+    asyncio.run(run())
+
+
+def test_worker_partial_job_keeps_receipt_error_and_public_counts(tmp_path: Path):
+    from ext.worker.jobs import Jobs
+    from ext.worker.models import ConfigInput, JobInput
+
+    class Engine:
+        def configure(self, config):
+            pass
+
+        def capabilities(self):
+            return {"platforms": [], "outputModes": ["preview"]}
+
+        def extract_urls(self, text):
+            return [text]
+
+        async def prepare(self, url, **kwargs):
+            path = kwargs["directory"] / "Title"
+            path.mkdir()
+            (path / "video.mp4").write_bytes(b"video")
+            kwargs["register_directory"](path)
+            return {
+                "platform": "xhs",
+                "sourceUrl": url,
+                "canonicalUrl": url,
+                "content": "body",
+                "plainContent": "body",
+                "resultType": "video",
+                "contentType": "post",
+                "contentFormat": "plain",
+                "access": "public",
+                "externalPublicationAllowed": True,
+                "media": [],
+                "mediaFailureCount": 1,
+                "mediaFailures": [{"stage": "download", "code": "download_failed", "count": 1}],
+                "_files": [str(path / "video.mp4")],
+                "_mediaFiles": {},
+            }
+
+    class Sender:
+        ready = True
+
+        async def deliver(self, job, target, store, checkpoint):
+            job["delivery"].update(
+                status="partial",
+                failedResults=0,
+                mediaFailureCount=1,
+                error={"code": "download_failed", "message": "部分解析结果或媒体未完成交付"},
+            )
+            checkpoint()
+
+    async def run():
+        store = Store(tmp_path)
+        jobs = Jobs(Engine(), store, "123", Sender())
+        jobs.configure(ConfigInput(version="1"))
+        job = jobs.create(
+            JobInput(
+                text="https://example.com/p",
+                accountId="123",
+                requestId="trace",
+                idempotencyKey="key",
+                delivery=MessageDelivery(surface="message", chatId="123"),
+            )
+        )
+        await asyncio.gather(*list(jobs.tasks.values()))
+        stored = store.job(job["id"])
+        assert stored["status"] == "failed"
+        assert stored["error"]["code"] == "download_failed"
+        public = public_job(stored)
+        assert public["results"] == []
+        assert public["error"]["code"] == "download_failed"
+        assert public["delivery"]["error"]["code"] == "download_failed"
+        assert public["delivery"]["failedResults"] == 0
+        assert public["delivery"]["mediaFailureCount"] == 1
+        jobs_sender_sent = stored["delivery"]["status"]
+        assert jobs_sender_sent == "partial"
+        await jobs.close()
+        store.close()
+
+    asyncio.run(run())
