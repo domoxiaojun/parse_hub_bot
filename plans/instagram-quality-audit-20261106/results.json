@@ -1,0 +1,70 @@
+{
+  "parsehub": "2.4.0",
+  "yt_dlp": "2026.11.04.232659dev",
+  "synthetic_only": true,
+  "observations": {
+    "candidate_selection": {
+      "video_selected": "640x360 first candidate",
+      "image_selected": "640x360 first candidate",
+      "reported_dimensions": [
+        1920,
+        1080
+      ],
+      "actual_selected_candidate_dimensions": [
+        640,
+        360
+      ],
+      "retained_fields": [
+        "is_video",
+        "display_url",
+        "video_url",
+        "width",
+        "height",
+        "duration"
+      ]
+    },
+    "graph_image_candidates": "display_url retained; display_resources unused",
+    "missing_carousel_video": {
+      "embed_attempts": 0,
+      "output_type": "ImageRef"
+    },
+    "carousel": {
+      "order_preserved": true,
+      "ytdlp_attempts": 0
+    },
+    "configured_cookie_anonymous_success": {
+      "fetch_attempts": 1,
+      "cookie_used": false
+    },
+    "cookie_fallback": {
+      "generic_error_attempts": 1,
+      "restricted_error_attempts": 2
+    },
+    "single_video": {
+      "result_type": "YtVideoParseResult",
+      "proxy_forwarded": true,
+      "cookie_forwarded": false,
+      "media_url": "provider low.mp4",
+      "download_recipe_url": "yt-dlp ytdlp-high.mp4"
+    },
+    "download_failure": {
+      "ytdlp_attempts": 1,
+      "direct_fallback_attempts": 0
+    },
+    "generic_playlist_adapter": "keeps only first entry; cannot directly replace a carousel adapter",
+    "existing_ytdlp_capability": {
+      "progressive_candidates_retained": 2,
+      "candidate_dimensions": [
+        [
+          640,
+          360
+        ],
+        [
+          1920,
+          1080
+        ]
+      ]
+    },
+    "file_metadata": "non-zero width/duration are trusted; not a quality verification"
+  }
+}
