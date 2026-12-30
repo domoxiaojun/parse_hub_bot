@@ -5,6 +5,7 @@ import copy
 import importlib.metadata
 import logging
 import mimetypes
+import re
 import traceback
 import uuid
 from collections.abc import Awaitable, Callable
@@ -82,11 +83,17 @@ class ParseHubEngine:
         }
 
     def extract_urls(self, text: str) -> list[str]:
-        urls = list(
-            dict.fromkeys(
-                match_url(fragment).rstrip(".,;!?:，。；！、）)]}>") for fragment in text.split() if match_url(fragment)
-            )
-        )
+        # Midoban submits URL tokens, not prose. match_url is a prose extractor
+        # and can silently discard required fields following a semicolon.
+        fragments = text.split()
+        if all(part.lower().startswith(("http://", "https://")) for part in fragments):
+            if any(re.search(r"https?://", part[1:], re.I) for part in fragments):
+                raise EngineError("unsupported_url", "identify")
+            urls = list(dict.fromkeys(fragments))
+        else:
+            urls = list(dict.fromkeys(
+                found.rstrip(".,;!?:，。；！、）)]}>") for part in fragments if (found := match_url(part))
+            ))
         if not urls and self.parser.get_platform(text):
             urls = [text if text.startswith(("http://", "https://")) else "https://" + text]
         if not urls:

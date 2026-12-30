@@ -3,6 +3,10 @@
 ### Requirement: 同 Bot 全平台准备接口
 系统 SHALL 以与 gptbot 相同的 Bot 身份提供 ParseHub 全平台注册能力，不监听消息。
 
+#### Scenario: 平台别名和短链
+- **WHEN** 请求包含 Instagram、Facebook、抖音、快手的内容别名或 Facebook、Snapchat、X 的短链
+- **THEN** 平台识别、能力声明与实际解析保持一致。确定性内容别名映射为原平台地址；短链使用平台代理，不附平台 Cookie，逐跳复核同平台目标并限制次数，仅把可识别的原平台内容交给上游。无效目标失败，不提交其他平台解析。
+
 #### Scenario: 普通与 inline 调用
 - **WHEN** 匹配账号请求公开分享内容
 - **THEN** Worker 复用原解析流水线，按目标能力完成原生发送或 Rich 发送／编辑，gptbot 消费回执

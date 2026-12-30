@@ -185,11 +185,12 @@ def install_instagram_quality() -> None:
 def install_content_compat() -> None:
     if "content" in _installed:
         return
-    from urllib.parse import urljoin, urlsplit
-
-    import httpx
-    from parsehub.errors import ParseError
     from parsehub.parsers.base.base import BaseParser
+    from parsehub.parsers.parser.douyin import DouyinParser
+    from parsehub.parsers.parser.facebook import FacebookParse
+    from parsehub.parsers.parser.instagram import InstagramParser
+    from parsehub.parsers.parser.kuaishou import KuaiShouParser
+    from parsehub.parsers.parser.snapchat import Snapchatarse
     from parsehub.parsers.parser.threads import ThreadsParser
     from parsehub.parsers.parser.twitter import TwitterParser
     from parsehub.parsers.parser.weixin import WXParser
@@ -198,7 +199,7 @@ def install_content_compat() -> None:
     from parsehub.utils.helpers import match_url
 
     from ext.content_hooks import provenance_wrapper
-    from ext.platform_links import extra_match, normalize, valid_host
+    from ext.platform_links import content_url_handler, extra_match, normalize, valid_host
 
     original_match = BaseParser.match.__func__
 
@@ -207,37 +208,18 @@ def install_content_compat() -> None:
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
         platform = cls.__platform__.id
-        return valid_host(url, platform) and (extra_match(url, platform) or original_match(cls, normalize(url)))
+        if not valid_host(url, platform):
+            return False
+        if extra_match(url, platform):
+            return True
+        target = normalize(url)
+        return bool(target and (extra_match(target, platform) or original_match(cls, target)))
 
     cast(Any, BaseParser).match = classmethod(match)
     WXParser.__reserved_parameters__ = [*WXParser.__reserved_parameters__, "__biz", "mid", "idx", "sn", "chksm"]
-    original_threads = ThreadsParser.get_raw_url
-
-    async def threads_url(self: Any, url: str, **kwargs: Any) -> str:
-        return str(await original_threads(self, normalize(url), **kwargs))
-
-    ThreadsParser.get_raw_url = threads_url
-    original_twitter = TwitterParser.get_raw_url
-
-    async def twitter_url(self: Any, url: str, **kwargs: Any) -> str:
-        if urlsplit(url).hostname == "t.co":
-            async with httpx.AsyncClient(proxy=self.proxy, timeout=30, follow_redirects=False) as client:
-                for _ in range(10):
-                    if not valid_host(url, "twitter"):
-                        raise ParseError("不支持的链接目标")
-                    response = await client.get(url)
-                    if response.is_redirect:
-                        url = urljoin(url, response.headers["location"])
-                        continue
-                    break
-                else:
-                    raise ParseError("短链接重定向过多")
-            path = urlsplit(url).path
-            if not valid_host(url, "twitter") or not re.search(r"(?:/status/|^/i/article/)\d+(?:/|$)", path):
-                raise ParseError("请提供原始推文或文章链接")
-        return str(await original_twitter(self, url, **kwargs))
-
-    TwitterParser.get_raw_url = twitter_url
+    for parser in (ThreadsParser, TwitterParser, InstagramParser, FacebookParse, DouyinParser,
+                   KuaiShouParser, Snapchatarse):
+        cast(Any, parser).get_raw_url = content_url_handler(parser.get_raw_url)
     original_info = YtbParse._extract_info
 
     async def video_info(self: Any, url: str) -> Any:

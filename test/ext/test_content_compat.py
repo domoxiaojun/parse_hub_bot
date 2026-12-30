@@ -60,6 +60,7 @@ def test_weixin_required_parameters_are_retained() -> None:
 
 @pytest.mark.parametrize("destination,accepted", [
     ("https://x.com/i/article/123456789", True),
+    ("https://x.com/user/status/123notapost", False),
     ("https://evil.example/i/article/123456789", False),
     ("https://x.com/user/status/123456789", True), ("http://127.0.0.1/private", False),
     ("https://eviltwitter.com/user/status/123456789", False)])

@@ -92,6 +92,50 @@ def test_extract_deduplicates_limits_and_validates_public_input(tmp_path: Path) 
             validate_url(url)
 
 
+def test_structured_url_preserves_query_until_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    upstream = service()
+    instance = ParseHubEngine(tmp_path, upstream)
+    url = "https://www.bilibili.com/video/BV1234567890?title=中文;测试|%2B&p=2"
+    assert instance.extract_urls(url) == [url]
+    with pytest.raises(EngineError, match="unsupported_url"):
+        instance.extract_urls(url + ";https://other.invalid/doc")
+    monkeypatch.setattr("ext.worker.upstream_adapter.parse_cache.set", AsyncMock())
+    run(instance.prepare(url, mode="read_only", refresh=True))
+    token = "https://www.bilibili.com/video/BV1234567890?title=中文%3B测试%7C%2B&p=2"
+    upstream.get_raw_url.assert_awaited_once_with(token)
+    upstream.parse.assert_awaited_once_with(token)
+    assert run(ParseHub().get_raw_url(token)).endswith("?p=2")
+
+
+@pytest.mark.parametrize("mode", ["auto", "read_only"])
+def test_short_link_parse_uses_same_target_as_cache_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    from ext.hooks import install_content_compat
+
+    install_content_compat()
+    url = "https://fb.watch/abc/"
+    canonical = "https://www.facebook.com/watch?v=123"
+    post = parsed()
+    post.raw_url = canonical
+    upstream = service(post)
+    upstream.parser = ParseHub()
+    upstream.get_raw_url.return_value = canonical
+    instance = ParseHubEngine(tmp_path, upstream)
+    saved = AsyncMock()
+    monkeypatch.setattr("ext.worker.upstream_adapter.parse_cache.set", saved)
+    pipeline = SimpleNamespace(run=AsyncMock(return_value=PipelineResult(parse_result=post)), finish=lambda: None)
+    with patch("ext.worker.upstream_adapter.ParsePipeline", return_value=pipeline) as create:
+        result = run(instance.prepare(url, mode=mode, refresh=True))
+    upstream.get_raw_url.assert_awaited_once_with(url)
+    if mode == "auto":
+        assert create.call_args is not None and create.call_args.args[:2] == (canonical, canonical)
+    else:
+        upstream.parse.assert_awaited_once_with(canonical)
+    saved.assert_awaited_once_with(canonical, post)
+    assert result["sourceUrl"] == url and result["canonicalUrl"] == canonical
+
+
 def test_original_persistent_cache_hit_skips_parse_and_pipeline(tmp_path: Path, monkeypatch) -> None:
     upstream_service = service()
     instance = ParseHubEngine(tmp_path, upstream_service)

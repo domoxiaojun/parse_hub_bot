@@ -10,6 +10,7 @@ from core import bs
 from ext.cache import CacheEntry, persistent_cache
 from ext.douyin_quality import QUALITY_POLICY
 from ext.parsehub_compat import DEFAULT_DOWNLOAD_CONCURRENCY, download_limit
+from ext.platform_links import is_short_link
 from services import ParsePipeline, ParseService, PipelineResult
 from services.cache import parse_cache
 
@@ -85,7 +86,16 @@ class OriginalPipelineAdapter:
             # Upstream ParsePipeline has no download_dir parameter; the Worker cache root must be DOWNLOAD_DIR.
             raise OriginalPipelineError("prepare", RuntimeError("download_dir_mismatch"))
         try:
+            # ParseHub re-extracts text before parsing. Escape just its query
+            # delimiters without reserializing signed fields or existing escapes.
+            base, sep, query = url.partition("?")
+            if sep:
+                url = base + sep + query.replace(";", "%3B").replace("|", "%7C")
             raw_url = await self.service.get_raw_url(url)
+            # Bind these opaque codes to the same content used for the cache key.
+            # Other providers may need parse-only parameters absent from raw_url.
+            if is_short_link(url):
+                url = raw_url
             platform = self.service.parser.get_platform(raw_url)
             douyin = platform is not None and platform.id == "douyin"
             # Telegram file-id caches do not retain selection evidence or a file to verify.

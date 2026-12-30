@@ -29,7 +29,11 @@ Instagram 保留图片/视频候选、媒体 ID 和内联 DASH：图片按分辨
 
 Instagram 下载后用 Pillow/ffprobe 读取实际参数；已知分辨率或帧率不匹配时尝试下一个候选。`event=instagram.quality` 记录实际尺寸、回退和降级；`highest_confirmed` 保持 false，因为未实测平台全部候选。`zip` 中的 `metadata.json` 会同步实际文件信息和 `download_quality`，不会修改其他请求共享的解析对象。`raw` / `zip` 仍保留下载字节；媒体缓存命中不代表重新验证，复查源站使用 `refresh=true`。
 
-当前依赖范围为 ParseHub `>=2.4.11,<2.5`，锁定 2.4.11。支持 X 文章直链和 t.co 文章短链、RedNote 帖子及知乎回答直链。支持煎蛋（`jandan.net`）、B 站国际版（`bilibili.tv`）、Bangumi、Medium、今日头条、微信视频号及最右新短链识别；B站音乐以音频投递，`raw` 模式仍返回原文件。微信视频号需在平台配置 `weixin_channels` 中填写腾讯元宝登录 Cookie。Twitter 配置 Cookie 后按上游行为直接使用 Cookie，不再回退匿名。
+平台清单来自 `ext.platform_links.DOMAINS`。内容别名 instagr.am、fb.com、iesdouyin.com、gifshow.com 按平台路径还原为原站地址。fb.watch、t.snapchat.com、gifshow.com 短码与 t.co 使用对应平台代理逐跳解析，只接受同平台受支持的内容目标，不携带平台 Cookie。链接能识别不代表内容可访问或可下载。
+
+平台变更时同步 Midoban 的 `src/agent/triggers/social_link_domains.json`。在 Worker 根目录运行 `MIDOBAN_PARSEHUB_DOMAINS=../gptbot/src/agent/triggers/social_link_domains.json uv run --frozen pytest -q test/ext/test_platform_links.py`，按需改为实际清单路径；不指定时仅验证本仓库平台注册和示例。
+
+当前依赖范围为 ParseHub `>=2.4.15,<2.5`，锁定 2.4.15。支持 X 文章直链和 t.co 文章短链、RedNote 帖子及知乎回答直链。支持煎蛋（`jandan.net`）、B 站国际版（`bilibili.tv`）、Bangumi、Medium、今日头条、微信视频号及最右新短链识别；B站音乐以音频投递，`raw` 模式仍返回原文件。微信视频号需在平台配置 `weixin_channels` 中填写腾讯元宝登录 Cookie。Twitter 配置 Cookie 后按上游行为直接使用 Cookie，不再回退匿名。
 
 Worker是原版ParseHub与gptbot之间的薄适配器，不监听用户消息。URL归一化、原持久缓存、解析缓存、
 `ParseService`、`ParsePipeline`、下载重试和媒体处理全部复用原版组件；抖音视频结果额外经过本地显式质量兜底。Worker只负责HTTP/幂等/租约、
